@@ -1,8 +1,10 @@
 
 import 'dart:async';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'screens/home_screen.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   runApp(const AIGCareApp());
 }
 
@@ -14,9 +16,23 @@ class AIGCareApp extends StatelessWidget {
     return MaterialApp(
       title: 'AIG CARE',
       debugShowCheckedModeBanner: false,
+
+      localizationsDelegates: const [
+        DefaultMaterialLocalizations.delegate,
+      ],
+
+      supportedLocales: const [
+        Locale('en', 'US'),
+      ],
+
       theme: ThemeData(
         useMaterial3: true,
+        scaffoldBackgroundColor: Colors.white,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: const Color(0xFF168BC5),
+        ),
       ),
+
       home: const SplashScreen(),
     );
   }
@@ -61,15 +77,18 @@ class _SplashScreenState extends State<SplashScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
+
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
+
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
 
                 // ORIGINAL AIG CARE LOGO
+
                 Image.asset(
                   'assets/aig_care_logo.webp',
                   width: 280,
@@ -80,6 +99,7 @@ class _SplashScreenState extends State<SplashScreen> {
                 const SizedBox(height: 5),
 
                 // TAGLINE
+
                 const Text(
                   "India's First Doorstep\n"
                   "Technician Service",
@@ -95,6 +115,7 @@ class _SplashScreenState extends State<SplashScreen> {
                 const SizedBox(height: 60),
 
                 // POWERED BY
+
                 const Text(
                   'Powered by',
                   style: TextStyle(
@@ -106,6 +127,7 @@ class _SplashScreenState extends State<SplashScreen> {
                 const SizedBox(height: 8),
 
                 // COMPANY NAME
+
                 const Text(
                   'AIG TECHNOLOGY',
                   textAlign: TextAlign.center,
@@ -118,33 +140,6 @@ class _SplashScreenState extends State<SplashScreen> {
                 ),
               ],
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ================= HOME SCREEN =================
-
-class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        title: const Text('AIG CARE'),
-        backgroundColor: const Color(0xFF07162C),
-        foregroundColor: Colors.white,
-      ),
-      body: const Center(
-        child: Text(
-          'Welcome to AIG CARE',
-          style: TextStyle(
-            fontSize: 24,
-            fontWeight: FontWeight.bold,
           ),
         ),
       ),
