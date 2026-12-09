@@ -1,5 +1,7 @@
+
 import 'package:material_ui/material_ui.dart';
 import 'login_screen.dart';
+import 'customer_features.dart';
 import 'about_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -248,7 +250,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           ? Colors.green
                           : const Color(0xFFB52B13),
                     ),
+
                     const SizedBox(width: 5),
+
                     Flexible(
                       child: Text(
                         isProfileComplete
@@ -274,9 +278,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
             OutlinedButton(
               onPressed: () {
-                Navigator.push(context, MaterialPageRoute(
-                  builder: (_) => const LoginScreen(),
-                ));
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => const LoginScreen(),
+                  ),
+                );
               },
               style: OutlinedButton.styleFrom(
                 foregroundColor: textColor,
@@ -290,7 +297,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   horizontal: 14,
                 ),
               ),
-              child: Text(
+              child: const Text(
                 'Login / Sign Up',
               ),
             ),
@@ -317,6 +324,36 @@ class _ProfileScreenState extends State<ProfileScreen> {
           style: const TextStyle(
             fontSize: 15,
             color: Colors.black54,
+          ),
+        ),
+
+        if (email.isNotEmpty) ...[
+          const SizedBox(height: 5),
+
+          Text(
+            email,
+            style: const TextStyle(
+              fontSize: 14,
+              color: Colors.black54,
+            ),
+          ),
+        ],
+
+        const SizedBox(height: 10),
+
+        TextButton.icon(
+          onPressed: editProfile,
+          icon: const Icon(
+            Icons.edit_outlined,
+            size: 17,
+            color: blue,
+          ),
+          label: const Text(
+            'Edit Profile',
+            style: TextStyle(
+              color: blue,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ),
       ],
@@ -419,7 +456,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Refer & earn ₹50',
+                    'Refer & Earn',
                     style: TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.w600,
@@ -429,8 +466,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   SizedBox(height: 6),
 
                   Text(
-                    'Get ₹50 when your friend completes '
-                    'their first booking',
+                    'Invite your friends to AIG CARE. '
+                    'Share our doorstep computer care services.',
                     style: TextStyle(
                       fontSize: 13,
                       color: Colors.black54,
@@ -491,7 +528,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final formKey = GlobalKey<FormState>();
 
     String newName =
-        customerName == 'Guest Customer' ? '' : customerName;
+        customerName == 'Guest Customer'
+            ? ''
+            : customerName;
 
     String newMobile = mobileNumber;
     String newEmail = email;
@@ -510,11 +549,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
 
+                  // FULL NAME
+
                   TextFormField(
                     initialValue: newName,
-                    onChanged: (value) => newName = value,
+                    onChanged: (value) {
+                      newName = value;
+                    },
                     decoration: const InputDecoration(
                       labelText: 'Full Name',
+                      prefixIcon: Icon(
+                        Icons.person_outline,
+                      ),
                       border: OutlineInputBorder(),
                     ),
                     validator: (value) {
@@ -522,20 +568,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           value.trim().isEmpty) {
                         return 'Enter your name';
                       }
+
                       return null;
                     },
                   ),
 
                   const SizedBox(height: 15),
 
+                  // MOBILE NUMBER
+
                   TextFormField(
                     initialValue: newMobile,
                     keyboardType: TextInputType.phone,
                     maxLength: 10,
-                    onChanged: (value) => newMobile = value,
+                    onChanged: (value) {
+                      newMobile = value;
+                    },
                     decoration: const InputDecoration(
                       labelText: 'Mobile Number',
                       prefixText: '+91 ',
+                      prefixIcon: Icon(
+                        Icons.phone_outlined,
+                      ),
                       border: OutlineInputBorder(),
                     ),
                     validator: (value) {
@@ -543,18 +597,27 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           .hasMatch(value ?? '')) {
                         return 'Enter a valid mobile number';
                       }
+
                       return null;
                     },
                   ),
 
                   const SizedBox(height: 10),
 
+                  // EMAIL ADDRESS
+
                   TextFormField(
                     initialValue: newEmail,
-                    keyboardType: TextInputType.emailAddress,
-                    onChanged: (value) => newEmail = value,
+                    keyboardType:
+                        TextInputType.emailAddress,
+                    onChanged: (value) {
+                      newEmail = value;
+                    },
                     decoration: const InputDecoration(
                       labelText: 'Email Address',
+                      prefixIcon: Icon(
+                        Icons.email_outlined,
+                      ),
                       border: OutlineInputBorder(),
                     ),
                     validator: (value) {
@@ -563,6 +626,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                       ).hasMatch(value ?? '')) {
                         return 'Enter a valid email';
                       }
+
                       return null;
                     },
                   ),
@@ -607,34 +671,36 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Profile updated successfully'),
+          content: Text(
+            'Profile updated successfully',
+          ),
         ),
       );
     }
   }
-
   // ================= OPEN MENU PAGE =================
 
   void openPage(String title) {
-  if (title == 'About AIG CARE') {
+    if (title == 'About AIG CARE') {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (context) => const AboutScreen(),
+        ),
+      );
+
+      return;
+    }
+
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => const AboutScreen(),
+        builder: (context) => CarePage(
+          title: title,
+        ),
       ),
     );
-    return;
   }
-
-  Navigator.push(
-    context,
-    MaterialPageRoute(
-      builder: (context) => ProfileDetailScreen(
-        title: title,
-      ),
-    ),
-  );
-}
 
   // ================= LOGOUT CONFIRMATION =================
 
@@ -659,56 +725,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ],
         );
       },
-    );
-  }
-}
-
-// ================= PROFILE DETAIL PAGE =================
-
-class ProfileDetailScreen extends StatelessWidget {
-  final String title;
-
-  const ProfileDetailScreen({
-    super.key,
-    required this.title,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: Colors.white,
-        surfaceTintColor: Colors.white,
-        foregroundColor: Colors.black,
-        title: Text(title),
-      ),
-      body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            const Icon(
-              Icons.construction_outlined,
-              size: 65,
-              color: Color(0xFF168BC5),
-            ),
-
-            const SizedBox(height: 20),
-
-            Text(
-              title,
-              style: const TextStyle(
-                fontSize: 23,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-
-            const SizedBox(height: 10),
-
-            const Text('Coming Soon'),
-          ],
-        ),
-      ),
     );
   }
 }

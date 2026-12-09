@@ -1,6 +1,9 @@
 
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'location_screen.dart';
 
 const Color careBlue = Color(0xFF168BC5);
 const Color careNavy = Color(0xFF07162C);
@@ -14,6 +17,48 @@ class CareData {
   static final List<Map<String, String>> tickets = [];
   static final List<Map<String, String>> reviews = [];
 
+  static final List<Map<String, String>> planRequests = [];
+  static final List<Map<String, String>> giftRequests = [];
+  static const storageKey = 'aig_care_local_features_v1';
+
+  static Future<void> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(storageKey);
+    if (raw == null) return;
+    try {
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      final lists = <String, List<Map<String, String>>>{
+        'bookings': bookings, 'devices': devices, 'addresses': addresses,
+        'tickets': tickets, 'reviews': reviews, 'plans': planRequests,
+        'gifts': giftRequests,
+      };
+      for (final entry in lists.entries) {
+        final rows = data[entry.key];
+        if (rows is List) {
+          entry.value
+            ..clear()
+            ..addAll(rows.whereType<Map>().map((row) =>
+                row.map((k, v) => MapEntry(k.toString(), v.toString()))));
+        }
+      }
+      notifications = data['notifications'] != false;
+      bookingUpdates = data['bookingUpdates'] != false;
+      promotionalOffers = data['promotionalOffers'] == true;
+    } catch (_) {
+      // Ignore unreadable local data.
+    }
+  }
+
+  static Future<void> save() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(storageKey, jsonEncode({
+      'bookings': bookings, 'devices': devices, 'addresses': addresses,
+      'tickets': tickets, 'reviews': reviews, 'plans': planRequests,
+      'gifts': giftRequests, 'notifications': notifications,
+      'bookingUpdates': bookingUpdates, 'promotionalOffers': promotionalOffers,
+    }));
+  }
+
   static bool notifications = true;
   static bool promotionalOffers = false;
   static bool bookingUpdates = true;
@@ -21,17 +66,25 @@ class CareData {
 
 // ================= BOOKING FORM =================
 
+
 class BookingForm extends StatefulWidget {
   final String service;
+  final String initialDevice;
+  final String bookingMode;
+  final String initialAddress;
 
   const BookingForm({
     super.key,
     required this.service,
+    this.initialDevice = 'Laptop',
+    this.bookingMode = 'Scheduled',
+    this.initialAddress = '',
   });
 
   @override
   State<BookingForm> createState() => _BookingFormState();
 }
+
 
 class _BookingFormState extends State<BookingForm> {
   final formKey = GlobalKey<FormState>();
@@ -41,7 +94,17 @@ class _BookingFormState extends State<BookingForm> {
   final addressController = TextEditingController();
   final problemController = TextEditingController();
 
-  String device = 'Laptop';
+  late String device;
+  late String bookingMode;
+  bool get isInstant => bookingMode == 'Instant';
+
+  @override
+  void initState() {
+    super.initState();
+    device = widget.initialDevice;
+    bookingMode = widget.bookingMode == 'Instant' ? 'Instant' : 'Scheduled';
+    addressController.text = widget.initialAddress;
+  }
   String timeSlot = '10:00 AM - 12:00 PM';
   String payment = 'Cash after service';
 
@@ -82,10 +145,12 @@ class _BookingFormState extends State<BookingForm> {
   }
 
   Future<void> selectDate() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
     final result = await showDatePicker(
       context: context,
-      initialDate: selectedDate,
-      firstDate: DateTime.now(),
+      initialDate: selectedDate.isBefore(today) ? today : selectedDate,
+      firstDate: today,
       lastDate: DateTime.now().add(
         const Duration(days: 90),
       ),
@@ -98,23 +163,6 @@ class _BookingFormState extends State<BookingForm> {
         selectedDate = result;
       });
     }
-  }
-
-  Widget heading(String title) {
-    return Padding(
-      padding: const EdgeInsets.only(
-        top: 20,
-        bottom: 12,
-      ),
-      child: Text(
-        title,
-        style: const TextStyle(
-          fontSize: 18,
-          fontWeight: FontWeight.bold,
-          color: careNavy,
-        ),
-      ),
-    );
   }
 
   Widget field(
@@ -193,21 +241,33 @@ class _BookingFormState extends State<BookingForm> {
 
   Future<void> confirmBooking() async {
     if (!formKey.currentState!.validate()) return;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    if (isInstant) {
+      selectedDate = today;
+    } else if (selectedDate.isBefore(today)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text("Please select a current or future date")),
+      );
+      return;
+    }
+    FocusScope.of(context).unfocus();
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
           title: const Text('Review Booking'),
-          content: Text(
+          content: SingleChildScrollView(child: Text(
             'Service: ${widget.service}\n\n'
             'Device: $device\n\n'
             'Date: $dateText\n\n'
-            'Time: $timeSlot\n\n'
+            'Mode: $bookingMode\n\n'
+            'Time: ${isInstant ? "As soon as available" : timeSlot}\n\n'
             'Estimated fee: ₹$price\n\n'
             'Payment: $payment\n\n'
             'This is a local demo booking.',
-          ),
+          )),
           actions: [
             TextButton(
               onPressed: () {
@@ -231,13 +291,14 @@ class _BookingFormState extends State<BookingForm> {
     CareData.bookings.add({
       'id': 'AIG${DateTime.now().millisecondsSinceEpoch}',
       'service': widget.service,
+      'bookingMode': bookingMode,
       'device': device,
       'name': nameController.text.trim(),
       'phone': phoneController.text.trim(),
       'address': addressController.text.trim(),
       'problem': problemController.text.trim(),
       'date': dateText,
-      'time': timeSlot,
+      'time': isInstant ? 'As soon as available' : timeSlot,
       'price': price.toString(),
       'payment': payment,
       'status': 'Demo Booking',
@@ -252,258 +313,208 @@ class _BookingFormState extends State<BookingForm> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: Colors.white,
-      appBar: AppBar(
-        title: const Text('Book a Service'),
-        backgroundColor: Colors.white,
+  Widget section(String title, IconData icon, List<Widget> children) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE4EAF0)),
       ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            Icon(icon, color: careBlue),
+            const SizedBox(width: 10),
+            Expanded(child: Text(title, style: const TextStyle(
+              fontSize: 17, fontWeight: FontWeight.bold, color: careNavy,
+            ))),
+          ]),
+          const SizedBox(height: 16),
+          ...children,
+        ],
+      ),
+    );
+  }
 
-      body: Form(
-        key: formKey,
+  Future<void> chooseSavedAddress() async {
+    final address = await showModalBottomSheet<String>(
+      context: context,
+      builder: (sheetContext) => SafeArea(
         child: ListView(
-          padding: const EdgeInsets.all(18),
+          shrinkWrap: true,
           children: [
-
-            // SERVICE DETAILS
-
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: const Color(0xFFEAF5FF),
-                borderRadius: BorderRadius.circular(16),
+            for (final item in CareData.addresses)
+              ListTile(
+                leading: const Icon(Icons.location_on_outlined, color: careBlue),
+                title: Text(item['label'] ?? ''),
+                subtitle: Text(item['address'] ?? ''),
+                onTap: () => Navigator.pop(sheetContext, item['address']),
               ),
-              child: Column(
-                children: [
-                  const Icon(
-                    Icons.home_repair_service,
-                    color: careBlue,
-                    size: 55,
-                  ),
-                  const SizedBox(height: 12),
-                  Text(
-                    widget.service,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
-                      color: careNavy,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Estimated service fee: ₹$price',
-                    style: const TextStyle(
-                      fontSize: 16,
-                      color: careBlue,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Final repair charges depend on diagnosis.',
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-              ),
-            ),
-
-            heading('Select your device'),
-
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                for (final item in [
-                  'Laptop',
-                  'Desktop',
-                  'CPU',
-                  'Other',
-                ])
-                  choice(
-                    item,
-                    device,
-                    () {
-                      setState(() {
-                        device = item;
-                      });
-                    },
-                  ),
-              ],
-            ),
-
-            heading('Describe your problem'),
-
-            field(
-              'Computer problem',
-              problemController,
-              Icons.build_outlined,
-              lines: 3,
-            ),
-
-            heading('Contact details'),
-
-            field(
-              'Full name',
-              nameController,
-              Icons.person_outline,
-            ),
-
-            field(
-              'Mobile number',
-              phoneController,
-              Icons.phone_outlined,
-              phone: true,
-            ),
-
-            heading('Service address'),
-
-            field(
-              'Complete address',
-              addressController,
-              Icons.location_on_outlined,
-              lines: 3,
-            ),
-
-            if (CareData.addresses.isNotEmpty)
-              OutlinedButton(
-                onPressed: () {
-                  showModalBottomSheet(
-                    context: context,
-                    builder: (sheetContext) {
-                      return SafeArea(
-                        child: ListView(
-                          shrinkWrap: true,
-                          children: [
-                            for (final address
-                                in CareData.addresses)
-                              ListTile(
-                                leading: const Icon(
-                                  Icons.location_on_outlined,
-                                ),
-                                title: Text(
-                                  address['label'] ?? '',
-                                ),
-                                subtitle: Text(
-                                  address['address'] ?? '',
-                                ),
-                                onTap: () {
-                                  addressController.text =
-                                      address['address'] ?? '';
-
-                                  Navigator.pop(sheetContext);
-                                },
-                              ),
-                          ],
-                        ),
-                      );
-                    },
-                  );
-                },
-                child: const Text('Use Saved Address'),
-              ),
-
-            heading('Select service date'),
-
-            OutlinedButton.icon(
-              onPressed: selectDate,
-              icon: const Icon(Icons.calendar_month),
-              label: Text(dateText),
-            ),
-
-            heading('Select time slot'),
-
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                for (final slot in slots)
-                  choice(
-                    slot,
-                    timeSlot,
-                    () {
-                      setState(() {
-                        timeSlot = slot;
-                      });
-                    },
-                  ),
-              ],
-            ),
-
-            heading('Payment method'),
-
-            choice(
-              'Cash after service',
-              payment,
-              () {
-                setState(() {
-                  payment = 'Cash after service';
-                });
-              },
-            ),
-
-            const SizedBox(height: 10),
-
-            const Text(
-              'Online payments are not connected yet.',
-              style: TextStyle(color: Colors.grey),
-            ),
-
-            heading('Price summary'),
-
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Estimated service fee'),
-              trailing: Text('₹$price'),
-            ),
-
-            const Divider(),
-
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text(
-                'Estimated Total',
-                style: TextStyle(
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              trailing: Text(
-                '₹$price',
-                style: const TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                  color: careBlue,
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 25),
           ],
         ),
       ),
+    );
+    if (!mounted || address == null || address.trim().isEmpty) return;
+    addressController.text = address.trim();
+  }
 
-      bottomNavigationBar: SafeArea(
-        child: Padding(
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFFF5F7FA),
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        foregroundColor: careNavy,
+        elevation: 0,
+        centerTitle: true,
+        title: const Text('Checkout', style: TextStyle(fontWeight: FontWeight.bold)),
+        actions: const [
+          Padding(padding: EdgeInsets.only(right: 16),
+            child: Icon(Icons.shield_outlined, color: careBlue)),
+        ],
+      ),
+      body: Form(
+        key: formKey,
+        child: ListView(
           padding: const EdgeInsets.all(16),
-          child: ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: careBlue,
-              foregroundColor: Colors.white,
-              minimumSize: const Size(
-                double.infinity,
-                54,
+          children: [
+            Container(
+              padding: const EdgeInsets.all(18),
+              margin: const EdgeInsets.only(bottom: 16),
+              decoration: BoxDecoration(
+                color: careNavy, borderRadius: BorderRadius.circular(20),
               ),
+              child: Row(children: [
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: Colors.white, borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: const Icon(Icons.home_repair_service, color: careBlue, size: 32),
+                ),
+                const SizedBox(width: 14),
+                Expanded(child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(widget.service, style: const TextStyle(
+                      color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 6),
+                    const Text('Doorstep technician service', style: TextStyle(color: Colors.white70)),
+                    const SizedBox(height: 8),
+                    Text('Estimated fee: ₹$price', style: const TextStyle(
+                      color: Color(0xFF9DDAF5), fontWeight: FontWeight.bold)),
+                  ],
+                )),
+              ]),
             ),
-            onPressed: confirmBooking,
-            child: const Text(
-              'Confirm Demo Booking',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.bold,
+            section('Service address', Icons.location_on_outlined, [
+              OutlinedButton.icon(
+                icon: const Icon(Icons.my_location),
+                label: const Text('Select GPS / Saved Location'),
+                onPressed: () async {
+                  final address = await Navigator.push<String>(context,
+                    MaterialPageRoute(builder: (_) => const LocationScreen()));
+                  if (!mounted || address == null || address.trim().isEmpty) return;
+                  addressController.text = address.trim();
+                },
               ),
-            ),
+              const SizedBox(height: 12),
+              field('Complete address', addressController, Icons.location_on_outlined, lines: 3),
+              if (CareData.addresses.isNotEmpty)
+                OutlinedButton(onPressed: chooseSavedAddress, child: const Text('Use Saved Address')),
+            ]),
+            section('When do you need service?', Icons.calendar_month, [
+              Wrap(spacing: 10, runSpacing: 10, children: [
+                for (final mode in ['Instant', 'Scheduled'])
+                  choice(mode, bookingMode, () => setState(() => bookingMode = mode)),
+              ]),
+              const SizedBox(height: 12),
+              if (isInstant)
+                const Text('Request the next available technician. Availability subject to confirmation.')
+              else ...[
+                OutlinedButton.icon(onPressed: selectDate,
+                  icon: const Icon(Icons.calendar_month), label: Text(dateText)),
+                const SizedBox(height: 12),
+                const Text('Preferred time slot', style: TextStyle(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 10),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final slot in slots)
+                    choice(slot, timeSlot, () => setState(() => timeSlot = slot)),
+                ]),
+              ],
+            ]),
+            section('Device & problem', Icons.computer, [
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final item in <String>{'Laptop', 'Desktop', 'CPU', 'All-in-One PC', 'Other', device})
+                  choice(item, device, () => setState(() => device = item)),
+              ]),
+              const SizedBox(height: 16),
+              field('Computer problem', problemController, Icons.build_outlined, lines: 3),
+            ]),
+            section('Contact details', Icons.person_outline, [
+              field('Full name', nameController, Icons.person_outline),
+              field('Mobile number', phoneController, Icons.phone_outlined, phone: true),
+            ]),
+            section('Payment method', Icons.payments_outlined, [
+              choice('Cash after service', payment, () => setState(() => payment = 'Cash after service')),
+              const SizedBox(height: 12),
+              const ListTile(
+                contentPadding: EdgeInsets.zero,
+                enabled: false,
+                leading: Icon(Icons.qr_code),
+                title: Text('UPI / Card'),
+                subtitle: Text('Online payments not connected yet'),
+              ),
+            ]),
+            section('Bill summary', Icons.receipt_long_outlined, [
+              Row(children: [
+                const Expanded(child: Text('Estimated service fee')),
+                Text('₹$price'),
+              ]),
+              const SizedBox(height: 12),
+              const Divider(),
+              Row(children: [
+                const Expanded(child: Text('Estimated total', style: TextStyle(fontWeight: FontWeight.bold))),
+                Text('₹$price', style: const TextStyle(
+                  fontSize: 22, fontWeight: FontWeight.bold, color: careBlue)),
+              ]),
+              const SizedBox(height: 12),
+              const Text('Final repair and parts charges depend on diagnosis and customer approval.',
+                style: TextStyle(color: Colors.grey)),
+            ]),
+            const Text('Demo checkout • No technician is dispatched or payment collected.',
+              textAlign: TextAlign.center, style: TextStyle(color: Colors.grey, fontSize: 12)),
+            const SizedBox(height: 20),
+          ],
+        ),
+      ),
+      bottomNavigationBar: Container(
+        color: Colors.white,
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(children: [
+              Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Estimated total', style: TextStyle(fontSize: 12)),
+                  Text('₹$price', style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: careNavy)),
+                ]),
+              const SizedBox(width: 16),
+              Expanded(child: ElevatedButton(
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: careBlue, foregroundColor: Colors.white,
+                  minimumSize: const Size(0, 54),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+                onPressed: confirmBooking,
+                child: const Text('Confirm Demo Booking', textAlign: TextAlign.center,
+                  style: TextStyle(fontWeight: FontWeight.bold)),
+              )),
+            ]),
           ),
         ),
       ),
@@ -526,6 +537,16 @@ class CarePage extends StatefulWidget {
 }
 
 class _CarePageState extends State<CarePage> {
+  void updateLocal(VoidCallback change) {
+    setState(change);
+    CareData.save().catchError((Object error) {
+      if (mounted) message('Unable to save local changes');
+    });
+  }
+  void enquire(String text) {
+    openLink('https://wa.me/918511693405?text=${Uri.encodeComponent(text)}');
+  }
+
   String bookingFilter = 'Upcoming';
   int rating = 5;
 
@@ -648,10 +669,11 @@ class _CarePageState extends State<CarePage> {
     required String title,
     required List<String> labels,
     required void Function(List<String>) onSave,
+    List<String> initialValues = const [],
   }) async {
-    final values = List<String>.filled(
+    final values = List<String>.generate(
       labels.length,
-      '',
+      (i) => i < initialValues.length ? initialValues[i].trim() : '',
     );
 
     final key = GlobalKey<FormState>();
@@ -673,6 +695,7 @@ class _CarePageState extends State<CarePage> {
                         bottom: 12,
                       ),
                       child: TextFormField(
+                        initialValue: values[i],
                         onChanged: (value) {
                           values[i] = value.trim();
                         },
@@ -716,7 +739,7 @@ class _CarePageState extends State<CarePage> {
 
     if (!mounted || result != true) return;
 
-    setState(() {
+    updateLocal(() {
       onSave(values);
     });
   }
@@ -751,7 +774,7 @@ class _CarePageState extends State<CarePage> {
                 label: Text(filter),
                 selected: bookingFilter == filter,
                 onSelected: (_) {
-                  setState(() {
+                  updateLocal(() {
                     bookingFilter = filter;
                   });
                 },
@@ -790,6 +813,7 @@ class _CarePageState extends State<CarePage> {
 
                   Text('Booking ID: ${booking['id']}'),
                   Text('Device: ${booking['device']}'),
+                  Text('Mode: ${booking['bookingMode'] ?? 'Scheduled'}'),
                   Text('Date: ${booking['date']}'),
                   Text('Time: ${booking['time']}'),
                   Text('Address: ${booking['address']}'),
@@ -831,7 +855,7 @@ class _CarePageState extends State<CarePage> {
 
                         if (!mounted || date == null) return;
 
-                        setState(() {
+                        updateLocal(() {
                           booking['date'] =
                               '${date.day}/${date.month}/${date.year}';
                         });
@@ -884,7 +908,7 @@ class _CarePageState extends State<CarePage> {
                           return;
                         }
 
-                        setState(() {
+                        updateLocal(() {
                           booking['status'] = 'Cancelled';
                         });
 
@@ -935,13 +959,19 @@ class _CarePageState extends State<CarePage> {
               subtitle: Text(
                 '${device['brand']} • ${device['model']}',
               ),
+              onTap: () => inputDialog(
+                title: 'Edit device',
+                labels: ['Device type', 'Brand', 'Model'],
+                initialValues: [device['name'] ?? '', device['brand'] ?? '', device['model'] ?? ''],
+                onSave: (values) { device['name'] = values[0]; device['brand'] = values[1]; device['model'] = values[2]; },
+              ),
               trailing: IconButton(
                 icon: const Icon(
                   Icons.delete_outline,
                   color: Colors.red,
                 ),
                 onPressed: () {
-                  setState(() {
+                  updateLocal(() {
                     CareData.devices.remove(device);
                   });
                 },
@@ -993,13 +1023,19 @@ class _CarePageState extends State<CarePage> {
               ),
               title: Text(address['label'] ?? ''),
               subtitle: Text(address['address'] ?? ''),
+              onTap: () => inputDialog(
+                title: 'Edit address',
+                labels: ['Label', 'Complete address'],
+                initialValues: [address['label'] ?? '', address['address'] ?? ''],
+                onSave: (values) { address['label'] = values[0]; address['address'] = values[1]; },
+              ),
               trailing: IconButton(
                 icon: const Icon(
                   Icons.delete_outline,
                   color: Colors.red,
                 ),
                 onPressed: () {
-                  setState(() {
+                  updateLocal(() {
                     CareData.addresses.remove(address);
                   });
                 },
@@ -1181,6 +1217,8 @@ class _CarePageState extends State<CarePage> {
             Card(
               child: ListTile(
                 title: Text(ticket['subject'] ?? ''),
+                onTap: () => enquire('Support: ${ticket['subject']} - ${ticket['issue']}'),
+                trailing: const Icon(Icons.chat_outlined),
                 subtitle: Text(
                   '${ticket['issue']}\n${ticket['status']}',
                 ),
@@ -1213,12 +1251,12 @@ class _CarePageState extends State<CarePage> {
               ),
               SizedBox(height: 20),
               Text(
-                'Available Balance',
+                'Wallet balance',
                 style: TextStyle(color: Colors.white70),
               ),
               SizedBox(height: 8),
               Text(
-                '₹0.00',
+                'Unavailable',
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: 36,
@@ -1232,7 +1270,7 @@ class _CarePageState extends State<CarePage> {
         emptyState(
           Icons.receipt_long_outlined,
           'No Transactions',
-          'Wallet payments and rewards are not activated yet.',
+          'Contact support for payment or refund enquiries.',
         ),
       ],
     );
@@ -1316,89 +1354,51 @@ class _CarePageState extends State<CarePage> {
   // ================= MY PLANS =================
 
   Widget buildPlans() {
-    return Column(
-      children: [
-        emptyState(
-          Icons.assignment_outlined,
-          'No Active Plans',
-          'Explore computer maintenance plans for your devices.',
-        ),
-
-        actionButton('Explore Maintenance Plans', () {
-          Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (context) => const CarePage(
-                title: 'Passes & Membership',
-              ),
-            ),
-          );
+    return Column(children: [
+      const Text('Maintenance plan enquiries', style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 12),
+      const Text('Choose a maintenance option and request a quote. No subscription or payment is created here.'),
+      const SizedBox(height: 16),
+      for (final plan in ['Home PC maintenance', 'Laptop preventive care', 'Office computer maintenance'])
+        menuCard(Icons.computer, plan, 'Request a custom quote', () {
+          inputDialog(title: plan, labels: ['Device / quantity', 'Maintenance requirements'],
+            onSave: (values) => CareData.planRequests.add({
+              'plan': plan, 'device': values[0], 'details': values[1],
+            }));
         }),
-      ],
-    );
+      for (final request in CareData.planRequests)
+        Card(child: ListTile(
+          title: Text(request['plan'] ?? ''),
+          subtitle: Text('${request['device']} • ${request['details']}\nLocal enquiry draft'),
+          onTap: () => enquire('Maintenance enquiry: ${request['plan']} - ${request['device']} - ${request['details']}'),
+          trailing: IconButton(icon: const Icon(Icons.delete_outline),
+            onPressed: () => updateLocal(() { CareData.planRequests.remove(request); })),
+        )),
+      actionButton('Explore Membership', () => Navigator.push(context,
+        MaterialPageRoute(builder: (_) => const CarePage(title: 'Passes & Membership')))),
+    ]);
   }
 
   // ================= GIFT CARDS =================
 
   Widget buildGiftCards() {
-    return Column(
-      children: [
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(25),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [
-                careNavy,
-                careBlue,
-              ],
-            ),
-            borderRadius: BorderRadius.circular(20),
-          ),
-          child: const Column(
-            children: [
-              Icon(
-                Icons.card_giftcard,
-                size: 60,
-                color: Colors.white,
-              ),
-              SizedBox(height: 15),
-              Text(
-                'AIG CARE GIFT CARD',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 23,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              SizedBox(height: 10),
-              Text(
-                'Gift professional computer care',
-                style: TextStyle(
-                  color: Colors.white70,
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 25),
-
-        actionButton('Enquire About Gift Cards', () {
-          openLink(
-            'https://wa.me/918511693405?text=I%20want%20to%20know%20about%20gift%20cards',
-          );
-        }),
-
-        const SizedBox(height: 15),
-
-        const Text(
-          'Gift card purchase and redemption are not activated yet.',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: Colors.grey),
-        ),
-      ],
-    );
+    return Column(children: [
+      emptyState(Icons.card_giftcard, 'Gift computer care',
+        'Prepare a gift enquiry and send it to AIG CARE for availability and pricing. No gift card is issued here.'),
+      actionButton('Create Gift Enquiry', () => inputDialog(
+        title: 'Gift enquiry', labels: ['Recipient name', 'Preferred service', 'Message'],
+        onSave: (values) => CareData.giftRequests.add({
+          'recipient': values[0], 'service': values[1], 'message': values[2],
+        }))),
+      for (final gift in CareData.giftRequests)
+        Card(child: ListTile(
+          title: Text(gift['recipient'] ?? ''),
+          subtitle: Text('${gift['service']} • Enquiry draft'),
+          onTap: () => enquire('Gift enquiry: ${gift['recipient']} - ${gift['service']} - ${gift['message']}'),
+          trailing: IconButton(icon: const Icon(Icons.delete_outline),
+            onPressed: () => updateLocal(() { CareData.giftRequests.remove(gift); })),
+        )),
+    ]);
   }
 
   // ================= PAYMENT METHODS =================
@@ -1424,18 +1424,18 @@ class _CarePageState extends State<CarePage> {
         menuCard(
           Icons.qr_code,
           'UPI Payment',
-          'Not activated',
+          'Ask support about availability',
           () {
-            message('UPI gateway is not connected yet');
+            enquire('I want to ask about UPI payment options.');
           },
         ),
 
         menuCard(
           Icons.credit_card,
           'Debit / Credit Card',
-          'Not activated',
+          'Ask support about availability',
           () {
-            message('Payment gateway is not connected yet');
+            enquire('I want to ask about card payment options.');
           },
         ),
 
@@ -1479,7 +1479,7 @@ class _CarePageState extends State<CarePage> {
             for (int i = 1; i <= 5; i++)
               IconButton(
                 onPressed: () {
-                  setState(() {
+                  updateLocal(() {
                     rating = i;
                   });
                 },
@@ -1540,7 +1540,7 @@ class _CarePageState extends State<CarePage> {
           subtitle: const Text('Notification preference'),
           value: CareData.notifications,
           onChanged: (value) {
-            setState(() {
+            updateLocal(() {
               CareData.notifications = value;
             });
           },
@@ -1553,7 +1553,7 @@ class _CarePageState extends State<CarePage> {
           subtitle: const Text('Service status preference'),
           value: CareData.bookingUpdates,
           onChanged: (value) {
-            setState(() {
+            updateLocal(() {
               CareData.bookingUpdates = value;
             });
           },
@@ -1566,7 +1566,7 @@ class _CarePageState extends State<CarePage> {
           subtitle: const Text('Offers and discounts preference'),
           value: CareData.promotionalOffers,
           onChanged: (value) {
-            setState(() {
+            updateLocal(() {
               CareData.promotionalOffers = value;
             });
           },
@@ -1629,7 +1629,7 @@ class _CarePageState extends State<CarePage> {
         const SizedBox(height: 20),
 
         const Text(
-          'Referral rewards are not activated yet.',
+          'Share AIG CARE with friends. No reward is promised for invitations.',
           style: TextStyle(color: Colors.grey),
         ),
       ],
